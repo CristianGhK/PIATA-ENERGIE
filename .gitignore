@@ -1,5 +1,6 @@
 # Mediu virtual Python & cache
 .venv/
+uv.lock
 __pycache__/
 *.py[cod]
 *.egg-info/
