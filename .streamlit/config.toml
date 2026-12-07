@@ -10,10 +10,12 @@ codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+
 baseFontSize = 14
 baseFontWeight = 400
 codeFontSize = "13px"
-headingFontSizes = ["28px", "22px", "18px", "16px", "14px", "12px"]
+headingFontSizes = ["26px", "20px", "17px", "15px", "14px", "12px"]
 headingFontWeights = [700, 600, 600, 600, 500, 500]
+metricValueFontSize = "1.65rem"
+metricValueFontWeight = 700
 linkUnderline = false
-paddingTop = "0.5rem"
+paddingTop = "1rem"
 paddingBottom = "3rem"
 
 [theme.light]

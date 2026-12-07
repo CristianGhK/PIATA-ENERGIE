@@ -65,6 +65,46 @@ SOURCE_STYLE = [
 ]
 
 
+def chart_card(
+    title: str,
+    fig: go.Figure,
+    alt: str,
+    subtitle: str | None = None,
+    *,
+    height: int = 410,
+    show_legend: bool = True,
+    legend_y: float = -0.22,
+    bottom_margin: int = 84,
+) -> None:
+    """Randează un grafic Plotly într-un card curat, fără suprapunere între titlu și legendă."""
+    layout_kwargs: dict = {
+        "title": None,
+        "height": height,
+        "showlegend": show_legend,
+        "margin": dict(l=12, r=12, t=16, b=bottom_margin if show_legend else 36),
+        "font": dict(size=12),
+    }
+    if show_legend:
+        layout_kwargs["legend"] = dict(
+            orientation="h",
+            yanchor="top",
+            y=legend_y,
+            xanchor="center",
+            x=0.5,
+            itemclick="toggle",
+            itemdoubleclick="toggleothers",
+        )
+    fig.update_layout(**layout_kwargs)
+    fig.update_xaxes(automargin=True)
+    fig.update_yaxes(automargin=True)
+
+    with st.container(border=True):
+        st.markdown(f"**{title}**")
+        if subtitle:
+            st.caption(subtitle)
+        st.plotly_chart(fig, alt=alt)
+
+
 @st.cache_resource
 def get_db() -> EnergyDatabase:
     return EnergyDatabase()
@@ -192,7 +232,6 @@ with st.sidebar:
 
     st.divider()
 
-    # Filtre analiză
     st.subheader("Filtre analiză")
     max_d = date.fromisoformat(stats["max_date"]) if stats["max_date"] else date.today()
     min_d = date.fromisoformat(stats["min_date"]) if stats["min_date"] else (date.today() - timedelta(days=30))
@@ -284,7 +323,6 @@ if df.empty:
     st.warning("Nu există înregistrări pentru intervalul selectat. Extinde perioada din meniul lateral.")
     st.stop()
 
-# Export rapid in sidebar
 with st.sidebar:
     st.divider()
     st.subheader("Export raport")
@@ -307,7 +345,7 @@ with st.sidebar:
     )
 
 # ======================== HEADER & TABS ========================
-st.header(f"Piața de energie electrică și impact CO₂e — România ({sel_start} → {sel_end})")
+st.header(f"Piața de energie și impact CO₂e — România ({sel_start} → {sel_end})", anchor=False)
 
 tab_live, tab_market, tab_regional, tab_env, tab_client, tab_db = st.tabs(
     [
@@ -330,64 +368,79 @@ if tab_live.open:
         latest_p = latest_price_df.iloc[-1] if not latest_price_df.empty else latest
 
         st.caption(
-            f"Ultima oră cu date SEN: **{str(latest['ts_local'])[:16]}** · "
+            f"Ultima oră raportată SEN: **{str(latest['ts_local'])[:16]}** · "
             f"Sursă mix: `{latest.get('mix_source')}` · Sursă preț: `{latest_p.get('price_source')}`"
         )
 
-        k1, k2, k3, k4, k5, k6 = st.columns(6)
         p_now = latest.get(price_col) if pd.notna(latest.get(price_col)) else latest_p.get(price_col)
         p_avg = df[price_col].mean()
-        k1.metric(
-            f"Preț PZU ({currency})",
-            f"{p_now:,.2f}" if pd.notna(p_now) else "N/A",
-            delta=f"Medie: {p_avg:,.1f}" if pd.notna(p_avg) else "Fără medie",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
-        k2.metric(
-            "Producție SEN",
-            f"{latest['productie_mw']:,.0f} MW" if pd.notna(latest["productie_mw"]) else "N/A",
-            delta=f"Consum: {latest['consum_mw']:,.0f} MW" if pd.notna(latest["consum_mw"]) else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
         sold_val = latest["sold_mw"]
         sold_rate = latest["import_export_rate_pct"]
         sold_dir = "Import net" if (pd.notna(sold_val) and sold_val > 0) else "Export net"
-        k3.metric(
-            f"Sold ({sold_dir})",
-            f"{sold_val:+,.0f} MW" if pd.notna(sold_val) else "N/A",
-            delta=f"{sold_rate:+.1f}% din consum" if pd.notna(sold_rate) else "N/A",
-            delta_color="inverse",
-            border=True,
-            height="stretch",
-        )
-        k4.metric(
-            "CO₂e direct (Scope 2)",
-            f"{latest['co2_direct_cons_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_direct_cons_g_kwh"]) else "N/A",
-            delta=f"Producție: {latest['co2_direct_prod_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_direct_prod_g_kwh"]) else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
-        k5.metric(
-            "CO₂e lifecycle (LCA)",
-            f"{latest['co2_lca_cons_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_lca_cons_g_kwh"]) else "N/A",
-            delta=f"Medie: {df['co2_lca_cons_g_kwh'].mean():.0f} g/kWh" if df["co2_lca_cons_g_kwh"].notna().any() else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
-        k6.metric(
-            "Regenerabile / Low-CO₂",
-            f"{latest['res_share_pct']:.1f}%" if pd.notna(latest["res_share_pct"]) else "N/A",
-            delta=f"Low-CO₂ (+Nuc): {latest['low_carbon_share_pct']:.1f}%" if pd.notna(latest["low_carbon_share_pct"]) else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
+
+        # Grid 3x2 responsiv (fara trunchiere pe niciun ecran)
+        with st.grid(3, min_column_width=230, gap="small"):
+            st.metric(
+                f"Preț PZU ({currency})",
+                f"{p_now:,.2f}" if pd.notna(p_now) else "N/A",
+                delta=f"Medie perioadă: {p_avg:,.1f}" if pd.notna(p_avg) else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/payments:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Producție SEN",
+                f"{latest['productie_mw']:,.0f} MW" if pd.notna(latest["productie_mw"]) else "N/A",
+                delta=f"Consum național: {latest['consum_mw']:,.0f} MW" if pd.notna(latest["consum_mw"]) else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/bolt:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                f"Sold SEN ({sold_dir})",
+                f"{sold_val:+,.0f} MW" if pd.notna(sold_val) else "N/A",
+                delta=f"{sold_rate:+.1f}% din consum" if pd.notna(sold_rate) else None,
+                delta_color="inverse",
+                icon=":material/swap_horiz:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "CO₂e direct — Scope 2 (consum)",
+                f"{latest['co2_direct_cons_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_direct_cons_g_kwh"]) else "N/A",
+                delta=f"Producție internă: {latest['co2_direct_prod_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_direct_prod_g_kwh"]) else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/co2:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "CO₂e lifecycle — IPCC LCA (consum)",
+                f"{latest['co2_lca_cons_g_kwh']:.0f} g/kWh" if pd.notna(latest["co2_lca_cons_g_kwh"]) else "N/A",
+                delta=f"Medie perioadă: {df['co2_lca_cons_g_kwh'].mean():.0f} g/kWh" if df["co2_lca_cons_g_kwh"].notna().any() else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/eco:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Regenerabile în producție",
+                f"{latest['res_share_pct']:.1f}%" if pd.notna(latest["res_share_pct"]) else "N/A",
+                delta=f"Low-CO₂ (RES + Nuclear): {latest['low_carbon_share_pct']:.1f}%" if pd.notna(latest["low_carbon_share_pct"]) else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/wind_power:",
+                border=True,
+                height="stretch",
+            )
+
+        st.space("small")
 
         fig_mix = make_subplots(specs=[[{"secondary_y": True}]])
         x_ts = df["ts_local_dt"]
@@ -429,21 +482,22 @@ if tab_live.open:
             ),
             secondary_y=True,
         )
-        fig_mix.update_layout(
-            title="Structura producției SEN (MW), consum național și preț PZU",
-            height=460,
-            hovermode="x unified",
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            margin=dict(l=10, r=10, t=65, b=10),
-        )
+        fig_mix.update_layout(hovermode="x unified")
         fig_mix.update_yaxes(title_text="Putere (MW)", secondary_y=False)
         fig_mix.update_yaxes(title_text=f"Preț PZU ({currency})", secondary_y=True)
-        st.plotly_chart(
+        chart_card(
+            "Structura producției SEN (MW), consum național și preț PZU",
             fig_mix,
             alt="Evoluția orară a mixului de producție SEN, a consumului național și a prețului PZU",
+            subtitle="Click pe orice sursă din legendă pentru a o ascunde sau izola (dublu-click).",
+            height=470,
+            legend_y=-0.18,
+            bottom_margin=96,
         )
 
-        col_pie, col_sold = st.columns([1, 2])
+        st.space("small")
+
+        col_pie, col_sold = st.columns([1, 1.75], gap="medium")
         with col_pie:
             pie_vals, pie_names, pie_colors = [], [], []
             for col, label, color in SOURCE_STYLE:
@@ -459,17 +513,23 @@ if tab_live.open:
                         values=pie_vals,
                         hole=0.52,
                         marker_colors=pie_colors,
-                        textinfo="label+percent",
+                        textinfo="percent",
+                        textposition="inside",
+                        insidetextorientation="horizontal",
+                        hovertemplate="%{label}: %{value:,.0f} MW (%{percent})<extra></extra>",
                     )
                 ]
             )
-            fig_pie.update_layout(
-                title="Mix instantaneu SEN (ultima oră)",
-                height=360,
-                showlegend=False,
-                margin=dict(l=10, r=10, t=45, b=10),
+            chart_card(
+                "Mix instantaneu SEN (ultima oră)",
+                fig_pie,
+                alt="Ponderea fiecărei surse de energie în ultima oră raportată de SEN",
+                subtitle=f"Total producție: {latest['productie_mw']:,.0f} MW" if pd.notna(latest["productie_mw"]) else None,
+                height=390,
+                show_legend=True,
+                legend_y=-0.08,
+                bottom_margin=86,
             )
-            st.plotly_chart(fig_pie, alt="Ponderea fiecărei surse de energie în ultima oră raportată de SEN")
 
         with col_sold:
             sold_df = df.dropna(subset=["sold_mw"]).copy()
@@ -497,16 +557,18 @@ if tab_live.open:
                 secondary_y=True,
             )
             fig_sold.add_hline(y=0, line_color="#6B7280", line_width=1)
-            fig_sold.update_layout(
-                title="Sold SEN: import net (+ pozitiv) vs. export net (- negativ)",
-                height=360,
-                hovermode="x unified",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-                margin=dict(l=10, r=10, t=55, b=10),
-            )
+            fig_sold.update_layout(hovermode="x unified")
             fig_sold.update_yaxes(title_text="MW (+ Import / - Export)", secondary_y=False)
             fig_sold.update_yaxes(title_text="% din consum", secondary_y=True)
-            st.plotly_chart(fig_sold, alt="Soldul orar import/export SEN în MW și ca procent din consum")
+            chart_card(
+                "Sold SEN: import net (+ roșu) vs. export net (- verde)",
+                fig_sold,
+                alt="Soldul orar import/export SEN în MW și ca procent din consum",
+                subtitle="Valorile pozitive indică import net în România; valorile negative indică export net.",
+                height=390,
+                legend_y=-0.22,
+                bottom_margin=84,
+            )
 
 # ======================== TAB 2: PIATA, CAPTURE PRICE & BESS ========================
 if tab_market.open:
@@ -517,22 +579,85 @@ if tab_market.open:
         peak_p = valid_p[valid_p["hour_local"].between(8, 19)]["pzu_price_eur_mwh"].mean()
         offpeak_p = valid_p[~valid_p["hour_local"].between(8, 19)]["pzu_price_eur_mwh"].mean()
 
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("Baseload mediu", f"{valid_p['pzu_price_eur_mwh'].mean():,.2f} €/MWh", border=True, height="stretch")
-        m2.metric("Peak (08–20) / Off-peak", f"{peak_p:,.1f} / {offpeak_p:,.1f} €", border=True, height="stretch")
-        m3.metric("Min / Max PZU", f"{valid_p['pzu_price_eur_mwh'].min():,.1f} / {valid_p['pzu_price_eur_mwh'].max():,.1f} €", border=True, height="stretch")
-        m4.metric("Ore preț negativ (<0€)", f"{neg_hours} h", delta=f"≤5 €/MWh: {near_zero} h", delta_color="off", border=True, height="stretch")
-        m5.metric("Volatilitate (Std dev)", f"{valid_p['pzu_price_eur_mwh'].std():,.1f} €/MWh", border=True, height="stretch")
-
-        st.subheader("Capture price și efectul de canibalizare a regenerabilelor")
-        cap_df = compute_capture_prices(df)
-        c_tbl, c_bar = st.columns([1.2, 1])
-        with c_tbl:
-            st.dataframe(
-                cap_df,
-                hide_index=True,
-                alt="Tabel comparativ capture price și rată de captare pe tehnologii de producție",
+        with st.grid(3, min_column_width=230, gap="small"):
+            st.metric(
+                "Baseload mediu PZU",
+                f"{valid_p['pzu_price_eur_mwh'].mean():,.2f} €/MWh",
+                delta=f"Mediană: {valid_p['pzu_price_eur_mwh'].median():,.1f} €/MWh",
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/analytics:",
+                border=True,
+                height="stretch",
             )
+            st.metric(
+                "Medie Peak (08:00–20:00)",
+                f"{peak_p:,.2f} €/MWh",
+                delta=f"Off-peak: {offpeak_p:,.2f} €/MWh",
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/wb_sunny:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Minim / Maxim PZU",
+                f"{valid_p['pzu_price_eur_mwh'].min():,.1f} / {valid_p['pzu_price_eur_mwh'].max():,.1f} €",
+                delta=f"Ecart absolut: {valid_p['pzu_price_eur_mwh'].max() - valid_p['pzu_price_eur_mwh'].min():,.1f} €/MWh",
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/unfold_more:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Ore cu preț negativ (< 0 €)",
+                f"{neg_hours} ore",
+                delta=f"Ore ≤ 5 €/MWh: {near_zero} ore",
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/trending_down:",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Volatilitate orară (Std dev)",
+                f"{valid_p['pzu_price_eur_mwh'].std():,.1f} €/MWh",
+                delta=f"Total ore analizate: {len(valid_p)}",
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/show_chart:",
+                border=True,
+                height="stretch",
+            )
+            cap_df = compute_capture_prices(df)
+            pv_row = cap_df[cap_df["Tehnologie"] == "Fotovoltaic"]
+            pv_ratio = float(pv_row["Rata de captare (%)"].iloc[0]) if not pv_row.empty else None
+            pv_cp = float(pv_row["Capture Price (EUR/MWh)"].iloc[0]) if not pv_row.empty else None
+            st.metric(
+                "Capture price fotovoltaic",
+                f"{pv_cp:,.1f} €/MWh" if pv_cp is not None else "N/A",
+                delta=f"Rată de captare: {pv_ratio:.1f}%" if pv_ratio is not None else None,
+                delta_color="off",
+                delta_arrow="off",
+                icon=":material/solar_power:",
+                border=True,
+                height="stretch",
+            )
+
+        st.space("small")
+        st.subheader("Capture price și efectul de canibalizare a regenerabilelor")
+        c_tbl, c_bar = st.columns([1.15, 1], gap="medium")
+        with c_tbl:
+            with st.container(border=True):
+                st.markdown("**Comparație pe tehnologii**")
+                st.caption("Prețul mediu ponderat cu producția efectivă a fiecărei surse vs. media simplă Baseload.")
+                st.dataframe(
+                    cap_df,
+                    hide_index=True,
+                    height=340,
+                    alt="Tabel comparativ capture price și rată de captare pe tehnologii de producție",
+                )
         with c_bar:
             if not cap_df.empty:
                 fig_cap = px.bar(
@@ -542,10 +667,18 @@ if tab_market.open:
                     color="Rata de captare (%)",
                     color_continuous_scale="RdYlGn",
                     text_auto=".1f",
-                    title="Capture price pe tehnologie (EUR/MWh)",
                 )
-                fig_cap.update_layout(height=340, margin=dict(l=10, r=10, t=40, b=10))
-                st.plotly_chart(fig_cap, alt="Comparație capture price în EUR/MWh pe tehnologii față de media baseload")
+                fig_cap.update_traces(textposition="outside", cliponaxis=False)
+                fig_cap.update_xaxes(tickangle=-25, title="")
+                fig_cap.update_coloraxes(colorbar=dict(title="%", thickness=14))
+                chart_card(
+                    "Capture price pe tehnologie (EUR/MWh)",
+                    fig_cap,
+                    alt="Comparație capture price în EUR/MWh pe tehnologii față de media baseload",
+                    subtitle="Culoarea indică rata de captare față de Baseload (100%).",
+                    height=340,
+                    show_legend=False,
+                )
 
         m_cap = compute_monthly_capture_prices(df)
         if len(m_cap) > 1:
@@ -553,11 +686,20 @@ if tab_market.open:
             fig_mcap.add_trace(go.Scatter(x=m_cap["Luna"], y=m_cap["Baseload (EUR/MWh)"], name="Baseload PZU", mode="lines+markers", line=dict(width=2.5, color="#111827")))
             fig_mcap.add_trace(go.Scatter(x=m_cap["Luna"], y=m_cap["Capture Solar (EUR/MWh)"], name="Capture fotovoltaic", mode="lines+markers", line=dict(width=2.5, color="#F59E0B")))
             fig_mcap.add_trace(go.Scatter(x=m_cap["Luna"], y=m_cap["Capture Eolian (EUR/MWh)"], name="Capture eolian", mode="lines+markers", line=dict(width=2.5, color="#06B6D4")))
-            fig_mcap.update_layout(title="Evoluție lunară: baseload vs. capture price solar și eolian", height=320, yaxis_title="EUR/MWh")
-            st.plotly_chart(fig_mcap, alt="Evoluția lunară a prețului baseload comparat cu capture price fotovoltaic și eolian")
+            fig_mcap.update_yaxes(title_text="EUR/MWh")
+            fig_mcap.update_layout(hovermode="x unified")
+            chart_card(
+                "Evoluție lunară: Baseload vs. Capture Price Solar & Eolian",
+                fig_mcap,
+                alt="Evoluția lunară a prețului baseload comparat cu capture price fotovoltaic și eolian",
+                height=330,
+                legend_y=-0.24,
+                bottom_margin=76,
+            )
 
+        st.space("small")
         st.subheader("Profil orar PZU (heatmap oră × dată și curba medie zilnică)")
-        ch1, ch2 = st.columns([1.6, 1])
+        ch1, ch2 = st.columns([1.45, 1], gap="medium")
         with ch1:
             piv = df.pivot_table(index="hour_local", columns="date_local", values=price_col, aggfunc="mean")
             fig_hm = px.imshow(
@@ -565,10 +707,15 @@ if tab_market.open:
                 aspect="auto",
                 color_continuous_scale="Turbo",
                 labels=dict(x="Dată", y="Ora (EET/EEST)", color=currency),
-                title=f"Heatmap preț PZU ({currency})",
             )
-            fig_hm.update_layout(height=370, margin=dict(l=10, r=10, t=40, b=10))
-            st.plotly_chart(fig_hm, alt="Distribuția prețului PZU pe fiecare oră și zi a perioadei analizate")
+            fig_hm.update_coloraxes(colorbar=dict(thickness=14))
+            chart_card(
+                f"Heatmap preț PZU ({currency})",
+                fig_hm,
+                alt="Distribuția prețului PZU pe fiecare oră și zi a perioadei analizate",
+                height=380,
+                show_legend=False,
+            )
         with ch2:
             h_prof = df.groupby("hour_local")[price_col].agg(
                 ["mean", "median", lambda s: s.quantile(0.1), lambda s: s.quantile(0.9)]
@@ -579,18 +726,30 @@ if tab_market.open:
             fig_hp.add_trace(go.Scatter(x=h_prof["Ora"], y=h_prof["P10"], name="Bandă P10–P90", fill="tonexty", fillcolor="rgba(37,99,235,0.15)", line=dict(width=0)))
             fig_hp.add_trace(go.Scatter(x=h_prof["Ora"], y=h_prof["Medie"], name="Medie orară", line=dict(color="#1D4ED8", width=2.5)))
             fig_hp.add_trace(go.Scatter(x=h_prof["Ora"], y=h_prof["Mediană"], name="Mediană", line=dict(color="#DC2626", width=1.8, dash="dash")))
-            fig_hp.update_layout(title=f"Profil orar tipic ({currency})", height=370, xaxis_title="Ora zilei", yaxis_title=currency)
-            st.plotly_chart(fig_hp, alt="Curba medie orară a prețului PZU cu banda P10–P90")
+            fig_hp.update_xaxes(title_text="Ora zilei (0–23)")
+            fig_hp.update_yaxes(title_text=currency)
+            fig_hp.update_layout(hovermode="x unified")
+            chart_card(
+                f"Profil orar tipic ({currency})",
+                fig_hp,
+                alt="Curba medie orară a prețului PZU cu banda P10–P90",
+                height=380,
+                legend_y=-0.22,
+                bottom_margin=78,
+            )
 
         st.divider()
         st.subheader("Simulator arbitraj stocare în baterii (BESS — PZU day-ahead)")
         bess_def = factors.get("bess_defaults", {})
-        bc1, bc2, bc3, bc4, bc5 = st.columns(5, vertical_alignment="bottom")
-        b_mw = bc1.number_input("Putere BESS (MW)", min_value=0.5, max_value=500.0, value=10.0, step=1.0, key="bess_mw")
-        b_dur = bc2.selectbox("Durată stocare", [1, 2, 4], index=1, format_func=lambda x: f"{x}h ({b_mw * x:.0f} MWh)", key="bess_dur")
-        b_rte = bc3.slider("Eficiență RTE (%)", 70, 95, int(bess_def.get("round_trip_efficiency", 0.86) * 100), key="bess_rte") / 100.0
-        b_om = bc4.number_input("Degradare O&M (€/MWh)", 0.0, 30.0, float(bess_def.get("variable_om_eur_mwh", 4.0)), 0.5, key="bess_om")
-        b_cyc = bc5.segmented_control("Cicluri / zi", [1, 2], default=1, key="bess_cyc") or 1
+        with st.container(border=True):
+            br1_a, br1_b, br1_c = st.columns(3, gap="medium")
+            b_mw = br1_a.number_input("Putere BESS (MW)", min_value=0.5, max_value=500.0, value=10.0, step=1.0, key="bess_mw")
+            b_dur = br1_b.selectbox("Durată stocare", [1, 2, 4], index=1, format_func=lambda x: f"{x}h ({b_mw * x:.0f} MWh)", key="bess_dur")
+            b_cyc = br1_c.segmented_control("Cicluri / zi", [1, 2], default=1, key="bess_cyc") or 1
+
+            br2_a, br2_b = st.columns(2, gap="medium")
+            b_rte = br2_a.slider("Eficiență round-trip RTE (%)", 70, 95, int(bess_def.get("round_trip_efficiency", 0.86) * 100), key="bess_rte") / 100.0
+            b_om = br2_b.number_input("Cost variabil degradare O&M (€/MWh)", 0.0, 30.0, float(bess_def.get("variable_om_eur_mwh", 4.0)), 0.5, key="bess_om")
 
         bess_df, bess_sum = simulate_bess_arbitrage(
             df,
@@ -602,12 +761,14 @@ if tab_market.open:
             cycles_per_day=b_cyc,
         )
         if bess_sum:
-            bk1, bk2, bk3, bk4 = st.columns(4)
-            bk1.metric("Spread zilnic mediu (max–min)", f"{bess_sum['avg_daily_spread_eur_mwh']:,.1f} €/MWh", border=True, height="stretch")
-            bk2.metric("Profit net / perioadă", f"{bess_sum['total_period_profit_eur']:,.0f} €", delta=f"{bess_sum['active_days']}/{bess_sum['days_analyzed']} zile active", delta_color="off", border=True, height="stretch")
-            bk3.metric("Venit anualizat / MW", f"{bess_sum['annualized_eur_per_mw']:,.0f} €/MW/an", border=True, height="stretch")
-            bk4.metric("Venit anualizat / MWh", f"{bess_sum['annualized_eur_per_mwh']:,.0f} €/MWh/an", border=True, height="stretch")
+            st.space("small")
+            with st.grid(4, min_column_width=210, gap="small"):
+                st.metric("Spread zilnic mediu", f"{bess_sum['avg_daily_spread_eur_mwh']:,.1f} €/MWh", delta="Max − Min zilnic", delta_color="off", delta_arrow="off", border=True, height="stretch")
+                st.metric("Profit net (perioadă)", f"{bess_sum['total_period_profit_eur']:,.0f} €", delta=f"{bess_sum['active_days']}/{bess_sum['days_analyzed']} zile active", delta_color="off", delta_arrow="off", border=True, height="stretch")
+                st.metric("Venit anualizat / MW", f"{bess_sum['annualized_eur_per_mw']:,.0f} €", delta="EUR / MW / an", delta_color="off", delta_arrow="off", border=True, height="stretch")
+                st.metric("Venit anualizat / MWh", f"{bess_sum['annualized_eur_per_mwh']:,.0f} €", delta="EUR / MWh / an", delta_color="off", delta_arrow="off", border=True, height="stretch")
 
+            st.space("small")
             fig_bess = make_subplots(specs=[[{"secondary_y": True}]])
             fig_bess.add_trace(
                 go.Bar(x=bess_df["date_local"], y=bess_df["net_profit_eur"], name="Profit net zilnic (€)", marker_color="#10B981"),
@@ -617,14 +778,17 @@ if tab_market.open:
                 go.Scatter(x=bess_df["date_local"], y=bess_df["capture_spread_eur_mwh"], name="Spread captat (€/MWh)", mode="lines", line=dict(color="#1E3A8A", width=2)),
                 secondary_y=True,
             )
-            fig_bess.update_layout(
-                title=f"Venit zilnic arbitraj BESS ({b_mw:.0f} MW / {b_mw * b_dur:.0f} MWh, {b_cyc} ciclu/zi)",
-                height=340,
-                hovermode="x unified",
-            )
+            fig_bess.update_layout(hovermode="x unified")
             fig_bess.update_yaxes(title_text="Profit net (EUR / zi)", secondary_y=False)
             fig_bess.update_yaxes(title_text="Spread (EUR / MWh)", secondary_y=True)
-            st.plotly_chart(fig_bess, alt="Profitul zilnic net și spread-ul captat de sistemul BESS simulat")
+            chart_card(
+                f"Venit zilnic arbitraj BESS ({b_mw:.0f} MW / {b_mw * b_dur:.0f} MWh, {b_cyc} ciclu/zi)",
+                fig_bess,
+                alt="Profitul zilnic net și spread-ul captat de sistemul BESS simulat",
+                height=360,
+                legend_y=-0.22,
+                bottom_margin=78,
+            )
 
 # ======================== TAB 3: CUPLARE REGIONALA ========================
 if tab_regional.open:
@@ -634,32 +798,45 @@ if tab_regional.open:
         reg_df["spread_ro_bg"] = reg_df["pzu_price_eur_mwh"] - reg_df["price_bg_eur_mwh"]
         reg_df["spread_ro_de"] = reg_df["pzu_price_eur_mwh"] - reg_df["price_de_eur_mwh"]
 
-        r1, r2, r3, r4 = st.columns(4)
-        r1.metric("Medie România (RO)", f"{reg_df['pzu_price_eur_mwh'].mean():,.2f} €/MWh", border=True, height="stretch")
-        r2.metric(
-            "Spread RO − HU",
-            f"{reg_df['spread_ro_hu'].mean():+.2f} €/MWh" if reg_df["spread_ro_hu"].notna().any() else "N/A",
-            delta=f"HU: {reg_df['price_hu_eur_mwh'].mean():,.1f} €" if reg_df["price_hu_eur_mwh"].notna().any() else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
-        r3.metric(
-            "Spread RO − BG",
-            f"{reg_df['spread_ro_bg'].mean():+.2f} €/MWh" if reg_df["spread_ro_bg"].notna().any() else "N/A",
-            delta=f"BG: {reg_df['price_bg_eur_mwh'].mean():,.1f} €" if reg_df["price_bg_eur_mwh"].notna().any() else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
-        r4.metric(
-            "Spread RO − DE",
-            f"{reg_df['spread_ro_de'].mean():+.2f} €/MWh" if reg_df["spread_ro_de"].notna().any() else "N/A",
-            delta=f"DE: {reg_df['price_de_eur_mwh'].mean():,.1f} €" if reg_df["price_de_eur_mwh"].notna().any() else "N/A",
-            delta_color="off",
-            border=True,
-            height="stretch",
-        )
+        with st.grid(4, min_column_width=210, gap="small"):
+            st.metric(
+                "Medie România (RO)",
+                f"{reg_df['pzu_price_eur_mwh'].mean():,.2f} €/MWh",
+                delta="Piață de referință",
+                delta_color="off",
+                delta_arrow="off",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Spread RO − HU",
+                f"{reg_df['spread_ro_hu'].mean():+.2f} €/MWh" if reg_df["spread_ro_hu"].notna().any() else "N/A",
+                delta=f"Medie HU: {reg_df['price_hu_eur_mwh'].mean():,.1f} €/MWh" if reg_df["price_hu_eur_mwh"].notna().any() else None,
+                delta_color="off",
+                delta_arrow="off",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Spread RO − BG",
+                f"{reg_df['spread_ro_bg'].mean():+.2f} €/MWh" if reg_df["spread_ro_bg"].notna().any() else "N/A",
+                delta=f"Medie BG: {reg_df['price_bg_eur_mwh'].mean():,.1f} €/MWh" if reg_df["price_bg_eur_mwh"].notna().any() else None,
+                delta_color="off",
+                delta_arrow="off",
+                border=True,
+                height="stretch",
+            )
+            st.metric(
+                "Spread RO − DE",
+                f"{reg_df['spread_ro_de'].mean():+.2f} €/MWh" if reg_df["spread_ro_de"].notna().any() else "N/A",
+                delta=f"Medie DE: {reg_df['price_de_eur_mwh'].mean():,.1f} €/MWh" if reg_df["price_de_eur_mwh"].notna().any() else None,
+                delta_color="off",
+                delta_arrow="off",
+                border=True,
+                height="stretch",
+            )
+
+        st.space("small")
 
         fig_reg = go.Figure()
         for col, name, color, width in [
@@ -670,10 +847,20 @@ if tab_regional.open:
         ]:
             if col in reg_df.columns and reg_df[col].notna().any():
                 fig_reg.add_trace(go.Scatter(x=reg_df["ts_local_dt"], y=reg_df[col], name=name, mode="lines", line=dict(color=color, width=width)))
-        fig_reg.update_layout(title="Comparație prețuri spot day-ahead: România vs. piețele europene (EUR/MWh)", height=400, hovermode="x unified", yaxis_title="EUR/MWh")
-        st.plotly_chart(fig_reg, alt="Evoluția comparativă a prețurilor spot day-ahead în România, Ungaria, Bulgaria și Germania")
+        fig_reg.update_layout(hovermode="x unified")
+        fig_reg.update_yaxes(title_text="EUR/MWh")
+        chart_card(
+            "Comparație prețuri spot day-ahead: România vs. piețele europene (EUR/MWh)",
+            fig_reg,
+            alt="Evoluția comparativă a prețurilor spot day-ahead în România, Ungaria, Bulgaria și Germania",
+            height=410,
+            legend_y=-0.18,
+            bottom_margin=78,
+        )
 
-        cr1, cr2 = st.columns(2)
+        st.space("small")
+
+        cr1, cr2 = st.columns(2, gap="medium")
         with cr1:
             sc_df = reg_df.dropna(subset=["import_export_rate_pct", "pzu_price_eur_mwh"])
             if not sc_df.empty:
@@ -684,13 +871,22 @@ if tab_regional.open:
                     y="pzu_price_eur_mwh",
                     color="res_share_pct",
                     color_continuous_scale="Viridis",
-                    labels={"import_export_rate_pct": "Rată import (+)/export (-) [% din consum]", "pzu_price_eur_mwh": "Preț PZU (EUR/MWh)", "res_share_pct": "% RES"},
-                    title=f"Corelație import/export vs. preț PZU (Pearson r = {corr_val:+.2f})",
+                    labels={
+                        "import_export_rate_pct": "Rată import (+)/export (-) [%]",
+                        "pzu_price_eur_mwh": "Preț PZU (EUR/MWh)",
+                        "res_share_pct": "% RES",
+                    },
                     opacity=0.65,
                 )
                 fig_sc.add_vline(x=0, line_dash="dash", line_color="#6B7280")
-                fig_sc.update_layout(height=360)
-                st.plotly_chart(fig_sc, alt=f"Corelația dintre rata de import/export SEN și prețul PZU (r = {corr_val:+.2f})")
+                fig_sc.update_coloraxes(colorbar=dict(title="% RES", thickness=14))
+                chart_card(
+                    f"Corelație import/export vs. preț PZU (Pearson r = {corr_val:+.2f})",
+                    fig_sc,
+                    alt=f"Corelația dintre rata de import/export SEN și prețul PZU (r = {corr_val:+.2f})",
+                    height=380,
+                    show_legend=False,
+                )
         with cr2:
             flow_cols = [
                 ("flow_hu_mw", "Ungaria (HU)", "#2563EB"),
@@ -705,14 +901,16 @@ if tab_regional.open:
                 fig_fl = go.Figure()
                 for col, label, color in avail_flows:
                     fig_fl.add_trace(go.Bar(x=daily_f["date_local"], y=daily_f[col], name=label, marker_color=color))
-                fig_fl.update_layout(
-                    title="Fluxuri fizice medii zilnice pe granițe (MW: + import / - export)",
-                    barmode="relative",
-                    height=360,
-                    yaxis_title="MW",
-                    hovermode="x unified",
+                fig_fl.update_layout(barmode="relative", hovermode="x unified")
+                fig_fl.update_yaxes(title_text="MW (+ Import / - Export)")
+                chart_card(
+                    "Fluxuri fizice medii zilnice pe granițe",
+                    fig_fl,
+                    alt="Fluxurile fizice medii zilnice pe granițele cu Ungaria, Bulgaria, Serbia, Ucraina și Moldova",
+                    height=380,
+                    legend_y=-0.24,
+                    bottom_margin=84,
                 )
-                st.plotly_chart(fig_fl, alt="Fluxurile fizice medii zilnice pe granițele cu Ungaria, Bulgaria, Serbia, Ucraina și Moldova")
             else:
                 st.info("Nu există încă date de fluxuri fizice pe granițe pentru intervalul selectat.")
 
@@ -723,42 +921,109 @@ if tab_env.open:
         if env_df.empty:
             st.info("Lipsesc date de mix energetic pentru calculul emisiilor în intervalul ales.")
         else:
-            e1, e2, e3, e4, e5 = st.columns(5)
-            e1.metric("CO₂e direct (consum)", f"{env_df['co2_direct_cons_g_kwh'].mean():.1f} g/kWh", delta=f"Prod: {env_df['co2_direct_prod_g_kwh'].mean():.1f}", delta_color="off", border=True, height="stretch")
-            e2.metric("CO₂e lifecycle (LCA)", f"{env_df['co2_lca_cons_g_kwh'].mean():.1f} g/kWh", delta=f"Prod: {env_df['co2_lca_prod_g_kwh'].mean():.1f}", delta_color="off", border=True, height="stretch")
-            e3.metric("Factor marginal (MEF)", f"{env_df['mef_direct_g_kwh'].mean():.0f} g/kWh", delta="Medie direct MEF", delta_color="off", border=True, height="stretch")
-            e4.metric("Emisii totale SEN", f"{env_df['co2_direct_total_t_h'].sum() / 1000.0:,.1f} kt CO₂", delta=f"Medie: {env_df['co2_direct_total_t_h'].mean():,.0f} t/h", delta_color="off", border=True, height="stretch")
             avg_ets_m = env_df["ets_cost_marginal_eur_mwh"].mean()
             avg_p_eur = env_df["pzu_price_eur_mwh"].mean()
             ets_share = (avg_ets_m / avg_p_eur * 100.0) if (pd.notna(avg_p_eur) and avg_p_eur > 0) else 0.0
-            e5.metric("Cost EU ETS marginal", f"{avg_ets_m:,.1f} €/MWh", delta=f"~{ets_share:.1f}% din PZU (la {cur_eua:.0f}€/t)", delta_color="off", border=True, height="stretch")
+
+            with st.grid(3, min_column_width=230, gap="small"):
+                st.metric(
+                    "CO₂e direct — consum (Scope 2)",
+                    f"{env_df['co2_direct_cons_g_kwh'].mean():.1f} g/kWh",
+                    delta=f"Producție internă: {env_df['co2_direct_prod_g_kwh'].mean():.1f} g/kWh",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/co2:",
+                    border=True,
+                    height="stretch",
+                )
+                st.metric(
+                    "CO₂e lifecycle — consum (LCA)",
+                    f"{env_df['co2_lca_cons_g_kwh'].mean():.1f} g/kWh",
+                    delta=f"Producție LCA: {env_df['co2_lca_prod_g_kwh'].mean():.1f} g/kWh",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/eco:",
+                    border=True,
+                    height="stretch",
+                )
+                st.metric(
+                    "Factor de emisie marginal (MEF)",
+                    f"{env_df['mef_direct_g_kwh'].mean():.0f} g/kWh",
+                    delta=f"MEF LCA: {env_df['mef_lca_g_kwh'].mean():.0f} g/kWh",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/trending_up:",
+                    border=True,
+                    height="stretch",
+                )
+                st.metric(
+                    "Emisii totale SEN (perioadă)",
+                    f"{env_df['co2_direct_total_t_h'].sum() / 1000.0:,.1f} kt CO₂",
+                    delta=f"Medie orară: {env_df['co2_direct_total_t_h'].mean():,.0f} t/h",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/factory:",
+                    border=True,
+                    height="stretch",
+                )
+                st.metric(
+                    "Cost EU ETS marginal estimat",
+                    f"{avg_ets_m:,.1f} €/MWh",
+                    delta=f"~{ets_share:.1f}% din PZU (EUA {cur_eua:.0f} €/t)",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/euro:",
+                    border=True,
+                    height="stretch",
+                )
+                st.metric(
+                    "Pondere medie Low-CO₂",
+                    f"{env_df['low_carbon_share_pct'].mean():.1f}%",
+                    delta=f"RES: {env_df['res_share_pct'].mean():.1f}% · Fosile: {env_df['fossil_share_pct'].mean():.1f}%",
+                    delta_color="off",
+                    delta_arrow="off",
+                    icon=":material/bolt:",
+                    border=True,
+                    height="stretch",
+                )
+
+            st.space("small")
 
             fig_co2 = go.Figure()
             fig_co2.add_trace(go.Scatter(x=env_df["ts_local_dt"], y=env_df["co2_direct_prod_g_kwh"], name="Direct producție (ANRE/Scope 2)", line=dict(color="#16A34A", width=2)))
             fig_co2.add_trace(go.Scatter(x=env_df["ts_local_dt"], y=env_df["co2_direct_cons_g_kwh"], name="Direct consum (ajustat import)", line=dict(color="#15803D", width=2, dash="dot")))
             fig_co2.add_trace(go.Scatter(x=env_df["ts_local_dt"], y=env_df["co2_lca_cons_g_kwh"], name="Lifecycle IPCC LCA (consum)", line=dict(color="#2563EB", width=2.2)))
             fig_co2.add_trace(go.Scatter(x=env_df["ts_local_dt"], y=env_df["mef_direct_g_kwh"], name="Factor marginal (MEF direct)", line=dict(color="#DC2626", width=1.4), opacity=0.65))
-            fig_co2.update_layout(
-                title="Intensitatea specifică a emisiilor CO₂e (g CO₂e / kWh): direct vs. LCA vs. marginal (MEF)",
-                height=410,
-                hovermode="x unified",
-                yaxis_title="g CO₂e / kWh (= kg CO₂e / MWh)",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
+            fig_co2.update_layout(hovermode="x unified")
+            fig_co2.update_yaxes(title_text="g CO₂e / kWh (= kg / MWh)")
+            chart_card(
+                "Intensitatea specifică a emisiilor CO₂e: direct vs. LCA vs. marginal (MEF)",
+                fig_co2,
+                alt="Evoluția orară a intensității CO₂e în g/kWh pe metodologiile direct, LCA și marginal",
+                height=420,
+                legend_y=-0.18,
+                bottom_margin=84,
             )
-            st.plotly_chart(fig_co2, alt="Evoluția orară a intensității CO₂e în g/kWh pe metodologiile direct, LCA și marginal")
 
-            ce1, ce2 = st.columns([1.3, 1])
+            st.space("small")
+
+            ce1, ce2 = st.columns([1.25, 1], gap="medium")
             with ce1:
                 piv_co2 = env_df.pivot_table(index="hour_local", columns="date_local", values=co2_col, aggfunc="mean")
                 fig_hm_c = px.imshow(
                     piv_co2,
                     aspect="auto",
                     color_continuous_scale="RdYlGn_r",
-                    labels=dict(x="Dată", y="Ora", color="g CO₂e/kWh"),
-                    title=f"Heatmap intensitate CO₂e — {co2_label}",
+                    labels=dict(x="Dată", y="Ora", color="g/kWh"),
                 )
-                fig_hm_c.update_layout(height=360)
-                st.plotly_chart(fig_hm_c, alt="Intensitatea CO₂e pe ore și zile pentru identificarea ferestrelor cu emisii reduse")
+                fig_hm_c.update_coloraxes(colorbar=dict(thickness=14))
+                chart_card(
+                    f"Heatmap intensitate CO₂e — {co2_label}",
+                    fig_hm_c,
+                    alt="Intensitatea CO₂e pe ore și zile pentru identificarea ferestrelor cu emisii reduse",
+                    height=370,
+                    show_legend=False,
+                )
             with ce2:
                 mtech = env_df["marginal_tech"].value_counts().reset_index()
                 mtech.columns = ["Tehnologie marginală", "Ore"]
@@ -769,12 +1034,22 @@ if tab_env.open:
                     orientation="h",
                     color="Ore",
                     color_continuous_scale="OrRd",
-                    title="Frecvența tehnologiei marginale (merit-order)",
+                    text_auto=True,
                 )
-                fig_mt.update_layout(height=360, showlegend=False)
-                st.plotly_chart(fig_mt, alt="Numărul de ore în care fiecare tehnologie a fost generator marginal în SEN")
+                fig_mt.update_traces(textposition="outside", cliponaxis=False)
+                fig_mt.update_coloraxes(showscale=False)
+                fig_mt.update_yaxes(title="", categoryorder="total ascending")
+                chart_card(
+                    "Frecvența tehnologiei marginale (merit-order)",
+                    fig_mt,
+                    alt="Numărul de ore în care fiecare tehnologie a fost generator marginal în SEN",
+                    height=370,
+                    show_legend=False,
+                )
 
-            ce3, ce4 = st.columns(2)
+            st.space("small")
+
+            ce3, ce4 = st.columns(2, gap="medium")
             with ce3:
                 sc_e = env_df.dropna(subset=["pzu_price_eur_mwh", co2_col])
                 if not sc_e.empty:
@@ -784,25 +1059,44 @@ if tab_env.open:
                         x=co2_col,
                         y="pzu_price_eur_mwh",
                         color="marginal_tech",
-                        labels={co2_col: f"{co2_label} (g/kWh)", "pzu_price_eur_mwh": "Preț PZU (EUR/MWh)"},
-                        title=f"Corelație intensitate CO₂e vs. preț PZU (r = {r_co2_p:+.2f})",
+                        labels={
+                            co2_col: f"{co2_label} (g/kWh)",
+                            "pzu_price_eur_mwh": "Preț PZU (EUR/MWh)",
+                            "marginal_tech": "Tehnologie",
+                        },
                         opacity=0.65,
                     )
-                    fig_cp.update_layout(height=350)
-                    st.plotly_chart(fig_cp, alt=f"Relația dintre intensitatea CO₂e și prețul PZU pe tehnologii marginale (r = {r_co2_p:+.2f})")
+                    chart_card(
+                        f"Corelație intensitate CO₂e vs. preț PZU (r = {r_co2_p:+.2f})",
+                        fig_cp,
+                        alt=f"Relația dintre intensitatea CO₂e și prețul PZU pe tehnologii marginale (r = {r_co2_p:+.2f})",
+                        height=390,
+                        legend_y=-0.24,
+                        bottom_margin=96,
+                    )
             with ce4:
                 ets_daily = env_df.groupby("date_local")[["pzu_price_eur_mwh", "ets_cost_marginal_eur_mwh", "ets_cost_avg_eur_mwh"]].mean().reset_index()
                 fig_ets = go.Figure()
                 fig_ets.add_trace(go.Scatter(x=ets_daily["date_local"], y=ets_daily["pzu_price_eur_mwh"], name="Preț mediu PZU", line=dict(color="#111827", width=2.2)))
                 fig_ets.add_trace(go.Scatter(x=ets_daily["date_local"], y=ets_daily["ets_cost_marginal_eur_mwh"], name="Cost EU ETS marginal", fill="tozeroy", line=dict(color="#DC2626", width=1.8)))
                 fig_ets.add_trace(go.Scatter(x=ets_daily["date_local"], y=ets_daily["ets_cost_avg_eur_mwh"], name="Cost EU ETS mediu mix", line=dict(color="#2563EB", width=1.6, dash="dash")))
-                fig_ets.update_layout(title=f"Estimare componentă EU ETS în prețul PZU (EUA = {cur_eua:.0f} €/t)", height=350, yaxis_title="EUR/MWh", hovermode="x unified")
-                st.plotly_chart(fig_ets, alt="Ponderea estimată a costului EU ETS în prețul zilnic mediu PZU")
+                fig_ets.update_layout(hovermode="x unified")
+                fig_ets.update_yaxes(title_text="EUR/MWh")
+                chart_card(
+                    f"Componentă estimată EU ETS în prețul PZU (EUA = {cur_eua:.0f} €/t)",
+                    fig_ets,
+                    alt="Ponderea estimată a costului EU ETS în prețul zilnic mediu PZU",
+                    height=390,
+                    legend_y=-0.24,
+                    bottom_margin=96,
+                )
+
+            st.space("small")
 
             ef_exp = st.expander("Configurare factori de emisie CO₂e (g CO₂e / kWh)", icon=":material/tune:", on_change="rerun")
             if ef_exp.open:
                 with ef_exp:
-                    st.caption("Modifică factorii după ultimele rapoarte ANRE / IPCC și apasă Salvează & recalculează.")
+                    st.caption("Modifică factorii după ultimele rapoarte ANRE / IPCC și apasă Salvează și recalculează.")
                     direct_d = factors["direct_scope2_g_per_kwh"]
                     lca_d = factors["lifecycle_lca_g_per_kwh"]
                     ef_df = pd.DataFrame(
@@ -831,46 +1125,75 @@ if tab_env.open:
 # ======================== TAB 5: SIMULATOR CLIENT 24/7 ========================
 if tab_client.open:
     with tab_client:
-        st.subheader("Simulator amprentă CO₂e 24/7 (Scope 2 hourly matching) și cost PZU pentru clienți")
+        st.subheader("Simulator amprentă CO₂e 24/7 (Scope 2 hourly matching) și cost PZU")
         st.caption(
             "Încarcă curba de sarcină orară a unui consumator (CSV/Excel cu coloanele `date_local`, `hour_local`, `consum_client_mwh`) "
             "sau testează instant cu un profil predefinit."
         )
 
-        sc1, sc2, sc3, sc4 = st.columns([1.3, 1.2, 1, 1], vertical_alignment="bottom")
-        mode_src = sc1.segmented_control("Sursă profil consum", ["Profil predefinit", "Upload CSV / Excel"], default="Profil predefinit", key="client_src") or "Profil predefinit"
-        dr_shift = sc3.slider("Shift demand response (%)", 0, 40, 15, help="% din consumul celor mai scumpe 4 ore/zi mutat în cele mai ieftine 4 ore/zi", key="client_dr")
-        co2_sim_map = {
-            "direct_cons": "Direct Scope 2 (consum)",
-            "direct_prod": "Direct (producție)",
-            "lca_cons": "LCA (consum)",
-            "lca_prod": "LCA (producție)",
-        }
-        co2_sim_mode = sc4.selectbox("Bază CO₂e", list(co2_sim_map.keys()), format_func=lambda k: co2_sim_map[k], key="client_co2_mode")
-
         client_df = pd.DataFrame()
-        if mode_src == "Profil predefinit":
-            p_types = {
-                "industrial_24_7": "Fabrică / Industrial 24/7",
-                "commercial_day": "Clădire birouri / Retail (zi)",
-                "evening_peak": "Consum cu vârf de seară",
+        with st.container(border=True):
+            sr1_a, sr1_b = st.columns(2, gap="medium", vertical_alignment="bottom")
+            mode_src = sr1_a.segmented_control(
+                "Sursă profil consum",
+                ["Profil predefinit", "Upload CSV / Excel"],
+                default="Profil predefinit",
+                key="client_src",
+            ) or "Profil predefinit"
+
+            co2_sim_map = {
+                "direct_cons": "Direct Scope 2 (consum)",
+                "direct_prod": "Direct (producție)",
+                "lca_cons": "LCA (consum)",
+                "lca_prod": "LCA (producție)",
             }
-            p_type = sc2.selectbox("Tip consumator", list(p_types.keys()), format_func=lambda k: p_types[k], key="client_preset")
-            annual_mwh = st.number_input("Consum anual estimat (MWh/an)", min_value=50.0, max_value=500000.0, value=5000.0, step=250.0, key="client_annual")
-            client_df = build_sample_client_profile(df, profile_type=p_type, annual_mwh=annual_mwh)
-        else:
-            template_df = build_sample_client_profile(df.tail(168), "industrial_24_7", 5000.0)
-            sc2.download_button(
-                "Descarcă template CSV",
-                icon=":material/download:",
-                data=template_df.to_csv(index=False).encode("utf-8"),
-                file_name="template_profil_client.csv",
-                mime="text/csv",
-                width="stretch",
+            co2_sim_mode = sr1_b.selectbox(
+                "Bază CO₂e",
+                list(co2_sim_map.keys()),
+                format_func=lambda k: co2_sim_map[k],
+                key="client_co2_mode",
             )
-            uploaded = st.file_uploader("Încarcă profil orar client (CSV sau XLSX)", type=["csv", "xlsx"], key="client_upload")
-            if uploaded is not None:
-                client_df = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
+
+            if mode_src == "Profil predefinit":
+                sr2_a, sr2_b, sr2_c = st.columns(3, gap="medium")
+                p_types = {
+                    "industrial_24_7": "Fabrică / Industrial 24/7",
+                    "commercial_day": "Clădire birouri / Retail (zi)",
+                    "evening_peak": "Consum cu vârf de seară",
+                }
+                p_type = sr2_a.selectbox("Tip consumator", list(p_types.keys()), format_func=lambda k: p_types[k], key="client_preset")
+                annual_mwh = sr2_b.number_input("Consum anual estimat (MWh/an)", min_value=50.0, max_value=500000.0, value=5000.0, step=250.0, key="client_annual")
+                dr_shift = sr2_c.slider(
+                    "Shift demand response (%)",
+                    0,
+                    40,
+                    15,
+                    help="% din consumul celor mai scumpe 4 ore/zi mutat în cele mai ieftine 4 ore/zi",
+                    key="client_dr",
+                )
+                client_df = build_sample_client_profile(df, profile_type=p_type, annual_mwh=annual_mwh)
+            else:
+                sr2_a, sr2_b = st.columns(2, gap="medium", vertical_alignment="bottom")
+                template_df = build_sample_client_profile(df.tail(168), "industrial_24_7", 5000.0)
+                sr2_a.download_button(
+                    "Descarcă template CSV",
+                    icon=":material/download:",
+                    data=template_df.to_csv(index=False).encode("utf-8"),
+                    file_name="template_profil_client.csv",
+                    mime="text/csv",
+                    width="stretch",
+                )
+                dr_shift = sr2_b.slider(
+                    "Shift demand response (%)",
+                    0,
+                    40,
+                    15,
+                    help="% din consumul celor mai scumpe 4 ore/zi mutat în cele mai ieftine 4 ore/zi",
+                    key="client_dr",
+                )
+                uploaded = st.file_uploader("Încarcă profil orar client (CSV sau XLSX)", type=["csv", "xlsx"], key="client_upload")
+                if uploaded is not None:
+                    client_df = pd.read_csv(uploaded) if uploaded.name.endswith(".csv") else pd.read_excel(uploaded)
 
         if not client_df.empty:
             try:
@@ -880,32 +1203,62 @@ if tab_client.open:
                 sim_df, sim_sum = pd.DataFrame(), {}
 
             if sim_sum:
-                sk1, sk2, sk3, sk4, sk5 = st.columns(5)
-                sk1.metric("Consum analizat", f"{sim_sum['total_mwh']:,.1f} MWh", delta=f"{sim_sum['hours_matched']} ore potrivite", delta_color="off", border=True, height="stretch")
-                sk2.metric(
-                    "Preț ponderat profil",
-                    f"{sim_sum['weighted_price_eur_mwh']:,.2f} €/MWh",
-                    delta=f"{sim_sum['profile_premium_pct']:+.1f}% vs. baseload ({sim_sum['baseload_price_eur_mwh']:,.1f}€)",
-                    delta_color="inverse",
-                    border=True,
-                    height="stretch",
-                )
-                sk3.metric(
-                    "Amprentă CO₂e 24/7",
-                    f"{sim_sum['total_co2_t']:,.1f} t CO₂e",
-                    delta=f"{sim_sum['weighted_co2_g_kwh']:.0f} g/kWh ({sim_sum['hourly_vs_flat_co2_diff_pct']:+.1f}% vs medie)",
-                    delta_color="inverse",
-                    border=True,
-                    height="stretch",
-                )
-                sk4.metric("Scor 24/7 CFE (low-CO₂)", f"{sim_sum['cfe_24_7_score_pct']:.1f}%", delta="Acoperire orară RES+Nuclear", delta_color="off", border=True, height="stretch")
-                sk5.metric(
-                    f"Economie demand response ({dr_shift}%)",
-                    f"{sim_sum['dr_savings_eur']:,.0f} € ({sim_sum['dr_savings_pct']:.1f}%)",
-                    delta=f"CO₂ redus: {sim_sum['dr_co2_saved_t']:+,.1f} t",
-                    border=True,
-                    height="stretch",
-                )
+                st.space("small")
+                with st.grid(3, min_column_width=230, gap="small"):
+                    st.metric(
+                        "Consum analizat",
+                        f"{sim_sum['total_mwh']:,.1f} MWh",
+                        delta=f"{sim_sum['hours_matched']} ore potrivite",
+                        delta_color="off",
+                        delta_arrow="off",
+                        border=True,
+                        height="stretch",
+                    )
+                    st.metric(
+                        "Cost total PZU (perioadă)",
+                        f"{sim_sum['total_cost_eur']:,.0f} €",
+                        delta=f"{sim_sum['total_cost_ron']:,.0f} RON",
+                        delta_color="off",
+                        delta_arrow="off",
+                        border=True,
+                        height="stretch",
+                    )
+                    st.metric(
+                        "Preț ponderat profil",
+                        f"{sim_sum['weighted_price_eur_mwh']:,.2f} €/MWh",
+                        delta=f"{sim_sum['profile_premium_pct']:+.1f}% vs. Baseload ({sim_sum['baseload_price_eur_mwh']:,.1f} €)",
+                        delta_color="inverse",
+                        border=True,
+                        height="stretch",
+                    )
+                    st.metric(
+                        "Amprentă CO₂e 24/7",
+                        f"{sim_sum['total_co2_t']:,.1f} t CO₂e",
+                        delta=f"{sim_sum['weighted_co2_g_kwh']:.0f} g/kWh ({sim_sum['hourly_vs_flat_co2_diff_pct']:+.1f}% vs. medie)",
+                        delta_color="inverse",
+                        border=True,
+                        height="stretch",
+                    )
+                    st.metric(
+                        "Scor 24/7 CFE (low-CO₂)",
+                        f"{sim_sum['cfe_24_7_score_pct']:.1f}%",
+                        delta="Acoperire orară RES + Nuclear",
+                        delta_color="off",
+                        delta_arrow="off",
+                        border=True,
+                        height="stretch",
+                    )
+                    st.metric(
+                        f"Economie demand response ({dr_shift}%)",
+                        f"{sim_sum['dr_savings_eur']:,.0f} €",
+                        delta=f"-{sim_sum['dr_savings_pct']:.1f}% factură · {sim_sum['dr_co2_saved_t']:+,.1f} t CO₂",
+                        delta_color="normal",
+                        delta_arrow="off",
+                        border=True,
+                        height="stretch",
+                    )
+
+                st.space("small")
 
                 sim_daily = sim_df.groupby("date_local").agg(
                     cost_eur=("cost_eur", "sum"),
@@ -916,10 +1269,17 @@ if tab_client.open:
                 fig_sim = make_subplots(specs=[[{"secondary_y": True}]])
                 fig_sim.add_trace(go.Bar(x=sim_daily["date_local"], y=sim_daily["cost_eur"], name="Cost zilnic PZU (€)", marker_color="#2563EB"), secondary_y=False)
                 fig_sim.add_trace(go.Scatter(x=sim_daily["date_local"], y=sim_daily["co2_t"], name="Emisii zilnice (t CO₂e)", mode="lines+markers", line=dict(color="#16A34A", width=2.2)), secondary_y=True)
-                fig_sim.update_layout(title="Cost zilnic energie PZU vs. emisii reale Scope 2 (24/7 hourly matching)", height=370, hovermode="x unified")
+                fig_sim.update_layout(hovermode="x unified")
                 fig_sim.update_yaxes(title_text="Cost energie (EUR / zi)", secondary_y=False)
                 fig_sim.update_yaxes(title_text="Emisii (t CO₂e / zi)", secondary_y=True)
-                st.plotly_chart(fig_sim, alt="Costul zilnic PZU și emisiile Scope 2 orare pentru profilul de consum simulat")
+                chart_card(
+                    "Cost zilnic energie PZU vs. emisii reale Scope 2 (24/7 hourly matching)",
+                    fig_sim,
+                    alt="Costul zilnic PZU și emisiile Scope 2 orare pentru profilul de consum simulat",
+                    height=390,
+                    legend_y=-0.22,
+                    bottom_margin=78,
+                )
 
                 st.download_button(
                     "Descarcă rezultatele orare ale simulării (CSV)",
@@ -935,54 +1295,62 @@ if tab_db.open:
         st.subheader("Explorator bază de date SQLite și jurnal colector")
         st.caption(f"Fișier SQLite: `{db.db_path}`")
 
-        st.markdown("#### Ultimele înregistrări orare")
-        disp_cols = [
-            "ts_local", "pzu_price_eur_mwh", "pzu_price_ron_mwh", "consum_mw", "productie_mw",
-            "sold_mw", "import_export_rate_pct", "nuclear_mw", "hidro_mw", "eolian_mw",
-            "fotovoltaic_mw", "hidrocarburi_mw", "carbune_mw", "stocare_mw",
-            "co2_direct_prod_g_kwh", "co2_direct_cons_g_kwh", "co2_lca_cons_g_kwh", "marginal_tech",
-        ]
-        existing_disp = [c for c in disp_cols if c in df.columns]
-        st.dataframe(
-            df[existing_disp].sort_values("ts_local", ascending=False).head(120),
-            hide_index=True,
-            alt="Ultimele 120 de înregistrări orare din baza de date SEN și PZU",
-        )
+        with st.container(border=True):
+            st.markdown("**Ultimele 120 de înregistrări orare**")
+            disp_cols = [
+                "ts_local", "pzu_price_eur_mwh", "pzu_price_ron_mwh", "consum_mw", "productie_mw",
+                "sold_mw", "import_export_rate_pct", "nuclear_mw", "hidro_mw", "eolian_mw",
+                "fotovoltaic_mw", "hidrocarburi_mw", "carbune_mw", "stocare_mw",
+                "co2_direct_prod_g_kwh", "co2_direct_cons_g_kwh", "co2_lca_cons_g_kwh", "marginal_tech",
+            ]
+            existing_disp = [c for c in disp_cols if c in df.columns]
+            st.dataframe(
+                df[existing_disp].sort_values("ts_local", ascending=False).head(120),
+                hide_index=True,
+                alt="Ultimele 120 de înregistrări orare din baza de date SEN și PZU",
+            )
 
-        st.markdown("#### Interogare SQL rapidă (read-only)")
-        default_sql = (
-            "SELECT date_local, ore_disponibile, pzu_avg_eur_mwh, pzu_spread_eur_mwh, "
-            "import_rate_avg_pct, co2_direct_cons_avg, co2_lca_prod_avg, res_share_avg_pct\n"
-            "FROM v_daily_summary\n"
-            "LIMIT 30;"
-        )
-        with st.form("sql_query_form", border=False):
-            sql_query = st.text_area("Interogare SQL (SELECT / WITH / PRAGMA)", value=default_sql, height=100, key="sql_input")
-            run_sql = st.form_submit_button("Execută SQL", icon=":material/play_arrow:")
+        st.space("small")
 
-        if run_sql:
-            cleaned = sql_query.strip().lower()
-            if not (cleaned.startswith("select") or cleaned.startswith("with") or cleaned.startswith("pragma")):
-                st.error("Pentru siguranță, consola permite doar interogări SELECT, WITH sau PRAGMA.", title="Interogare blocată")
-            else:
-                try:
-                    with sqlite3.connect(f"file:{db.db_path}?mode=ro", uri=True) as ro_conn:
-                        qdf = pd.read_sql_query(sql_query, ro_conn)
-                    st.dataframe(qdf, hide_index=True, alt="Rezultatul interogării SQL read-only pe baza de date SEN")
-                except Exception as exc:
-                    st.error(f"Eroare SQL: {exc}", title="Eroare interogare")
+        with st.container(border=True):
+            st.markdown("**Interogare SQL rapidă (read-only)**")
+            default_sql = (
+                "SELECT date_local, ore_disponibile, pzu_avg_eur_mwh, pzu_spread_eur_mwh, "
+                "import_rate_avg_pct, co2_direct_cons_avg, co2_lca_prod_avg, res_share_avg_pct\n"
+                "FROM v_daily_summary\n"
+                "LIMIT 30;"
+            )
+            with st.form("sql_query_form", border=False):
+                sql_query = st.text_area("Interogare SQL (SELECT / WITH / PRAGMA)", value=default_sql, height=100, key="sql_input")
+                run_sql = st.form_submit_button("Execută SQL", icon=":material/play_arrow:")
 
-        c_runs, c_log = st.columns([1.4, 1])
+            if run_sql:
+                cleaned = sql_query.strip().lower()
+                if not (cleaned.startswith("select") or cleaned.startswith("with") or cleaned.startswith("pragma")):
+                    st.error("Pentru siguranță, consola permite doar interogări SELECT, WITH sau PRAGMA.", title="Interogare blocată")
+                else:
+                    try:
+                        with sqlite3.connect(f"file:{db.db_path}?mode=ro", uri=True) as ro_conn:
+                            qdf = pd.read_sql_query(sql_query, ro_conn)
+                        st.dataframe(qdf, hide_index=True, alt="Rezultatul interogării SQL read-only pe baza de date SEN")
+                    except Exception as exc:
+                        st.error(f"Eroare SQL: {exc}", title="Eroare interogare")
+
+        st.space("small")
+
+        c_runs, c_log = st.columns([1.4, 1], gap="medium")
         with c_runs:
-            st.markdown("#### Jurnal rulări colector (`collector_runs`)")
-            st.dataframe(db.load_recent_runs(25), hide_index=True, alt="Istoricul ultimelor 25 de rulări ale colectorului de date")
+            with st.container(border=True):
+                st.markdown("**Jurnal rulări colector (`collector_runs`)**")
+                st.dataframe(db.load_recent_runs(25), hide_index=True, alt="Istoricul ultimelor 25 de rulări ale colectorului de date")
         with c_log:
-            st.markdown("#### Jurnal automatizare")
-            log_path = LOGS_DIR / "scheduler.log"
-            if IS_CLOUD:
-                st.info("În modul Cloud, jurnalul rulărilor orare automate este disponibil în tab-ul **Actions** al repository-ului tău GitHub.")
-            elif log_path.exists():
-                lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
-                st.code("\n".join(lines), language="text")
-            else:
-                st.info("Log-ul scheduler-ului local va apărea după pornirea automatizării orare.")
+            with st.container(border=True):
+                st.markdown("**Jurnal automatizare**")
+                log_path = LOGS_DIR / "scheduler.log"
+                if IS_CLOUD:
+                    st.info("În modul Cloud, jurnalul rulărilor orare automate este disponibil în tab-ul **Actions** al repository-ului tău GitHub.")
+                elif log_path.exists():
+                    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+                    st.code("\n".join(lines), language="text")
+                else:
+                    st.info("Log-ul scheduler-ului local va apărea după pornirea automatizării orare.")
