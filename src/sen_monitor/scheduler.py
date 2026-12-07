@@ -18,9 +18,6 @@ import time
 from datetime import datetime
 from typing import Any
 
-from apscheduler.schedulers.blocking import BlockingScheduler
-from apscheduler.triggers.cron import CronTrigger
-
 from .collectors.orchestrator import run_live_collection
 from .config import LOGS_DIR, PID_FILE, PROJECT_ROOT, RO_TZ, SCHEDULER_STATUS_FILE
 
@@ -145,6 +142,9 @@ def stop_daemon() -> dict[str, Any]:
 
 def run_scheduler_loop(minute: int = 5) -> None:
     """Bucla principala blocanta a scheduler-ului (rulata in procesul daemon)."""
+    from apscheduler.schedulers.blocking import BlockingScheduler
+    from apscheduler.triggers.cron import CronTrigger
+
     logger = _setup_logging()
     PID_FILE.write_text(str(os.getpid()), encoding="utf-8")
     started_local = datetime.now(RO_TZ).isoformat()
