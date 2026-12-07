@@ -1,0 +1,57 @@
+{
+  "metadata": {
+    "description": "Factori de emisie CO2 echivalent (g CO2e / kWh = kg CO2e / MWh) pentru Sistemul Energetic National (SEN) Romania",
+    "sources": [
+      "IPCC AR5 / AR6 Working Group III - Annex III (Lifecycle GHG emissions)",
+      "ANRE / EEA / Transelectrica - Emisii directe de operare (Scope 1 / Stack)",
+      "ENTSO-E / Electricity Maps - Intensitate regionala tari vecine"
+    ],
+    "unit": "gCO2e/kWh",
+    "last_updated": "2026-12-05"
+  },
+  "direct_scope2_g_per_kwh": {
+    "carbune": 1020.0,
+    "lignit": 1060.0,
+    "huila": 920.0,
+    "hidrocarburi": 410.0,
+    "nuclear": 0.0,
+    "hidro": 0.0,
+    "eolian": 0.0,
+    "fotovoltaic": 0.0,
+    "biomasa": 0.0,
+    "stocare": 0.0,
+    "altele": 350.0,
+    "import_default": 360.0
+  },
+  "lifecycle_lca_g_per_kwh": {
+    "carbune": 1050.0,
+    "lignit": 1080.0,
+    "huila": 820.0,
+    "hidrocarburi": 490.0,
+    "nuclear": 12.0,
+    "hidro": 24.0,
+    "eolian": 11.0,
+    "fotovoltaic": 48.0,
+    "biomasa": 230.0,
+    "stocare": 20.0,
+    "altele": 400.0,
+    "import_default": 395.0
+  },
+  "neighbor_intensity_g_per_kwh": {
+    "HU": { "name": "Ungaria", "direct": 235.0, "lca": 270.0 },
+    "BG": { "name": "Bulgaria", "direct": 415.0, "lca": 450.0 },
+    "RS": { "name": "Serbia", "direct": 670.0, "lca": 705.0 },
+    "UA": { "name": "Ucraina", "direct": 260.0, "lca": 295.0 },
+    "MD": { "name": "Moldova", "direct": 440.0, "lca": 495.0 }
+  },
+  "eu_ets": {
+    "default_eua_price_eur_t": 72.0,
+    "notes": "Pretul de referinta al certificatului EU ETS (EUR / tona CO2). Poate fi ajustat dinamic in dashboard sau config."
+  },
+  "bess_defaults": {
+    "round_trip_efficiency": 0.86,
+    "usable_dod": 0.90,
+    "variable_om_eur_mwh": 4.0,
+    "duration_hours": 2
+  }
+}

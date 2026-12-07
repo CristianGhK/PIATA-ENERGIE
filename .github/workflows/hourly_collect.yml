@@ -1,0 +1,82 @@
+name: Colectare orara SEN & OPCOM PZU (24/7)
+
+on:
+  schedule:
+    # Ruleaza automat in fiecare ora la minutul :05 (UTC)
+    - cron: "5 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Tip rulare (hourly = ultimele 2 zile live, backfill = istoric extins)"
+        required: true
+        default: "hourly"
+        type: choice
+        options:
+          - hourly
+          - backfill
+      days:
+        description: "Numar zile pentru backfill (ignorat daca mode=hourly)"
+        required: false
+        default: "30"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sen-monitor-db-update
+  cancel-in-progress: false
+
+jobs:
+  collect-and-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Configurare Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Instalare dependente colector
+        run: |
+          python -m pip install --upgrade pip
+          pip install requests beautifulsoup4 lxml pandas numpy openpyxl python-dateutil tzdata
+
+      - name: Colectare date OPCOM PZU + Transelectrica SEN + Emisii CO2e
+        env:
+          PYTHONPATH: src
+        run: |
+          if [ "${{ github.event.inputs.mode }}" = "backfill" ]; then
+            DAYS="${{ github.event.inputs.days || '30' }}"
+            echo "Rulare backfill pentru ultimele ${DAYS} zile..."
+            python -m sen_monitor.cli backfill --days "${DAYS}" --checkpoint
+          else
+            echo "Rulare colectare automata orara..."
+            python -m sen_monitor.cli collect --lookback 2 --checkpoint
+          fi
+          python -m sen_monitor.cli status
+
+      - name: Salvare baza de date actualizata in GitHub
+        run: |
+          git config user.name "SEN Monitor Bot"
+          git config user.email "sen-monitor-bot@users.noreply.github.com"
+
+          if git diff --quiet data/sen_energie.db; then
+            echo "Nicio modificare in baza de date."
+            exit 0
+          fi
+
+          git add data/sen_energie.db
+          TS=$(TZ="Europe/Bucharest" date "+%Y-%m-%d %H:%M EET")
+          git commit -m "data: actualizare automata SEN & PZU (${TS})"
+
+          # Pull rebase in caz ca a aparut un commit manual intre timp
+          git pull --rebase origin main || true
+          git push origin main
